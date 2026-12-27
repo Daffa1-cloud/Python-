@@ -1,0 +1,308 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Buat file proyek
+        run: |
+          mkdir -p MyPydroid
+          cat > MyPydroid/build.gradle <<'AKHIR_FILE'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+              id 'com.chaquo.python' version '17.0.0' apply false
+          }
+          AKHIR_FILE
+          mkdir -p MyPydroid
+          cat > MyPydroid/settings.gradle <<'AKHIR_FILE'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "MyPydroid"
+          include ':app'
+          AKHIR_FILE
+          mkdir -p MyPydroid/app
+          cat > MyPydroid/app/build.gradle <<'AKHIR_FILE'
+          plugins {
+              id 'com.android.application'
+              id 'com.chaquo.python'
+          }
+          android {
+              namespace 'com.example.mypydroid'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.example.mypydroid'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 2
+                  versionName '1.1'
+                  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+              }
+          }
+          chaquopy {
+              defaultConfig {
+                  version '3.11'
+                  // Tambah library di sini, contoh:
+                  // pip { install 'requests' }
+              }
+          }
+          AKHIR_FILE
+          mkdir -p MyPydroid/app/src/main
+          cat > MyPydroid/app/src/main/AndroidManifest.xml <<'AKHIR_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application android:name="com.chaquo.python.android.PyApplication"
+                  android:label="MyPydroid"
+                  android:icon="@mipmap/ic_launcher"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          AKHIR_FILE
+          mkdir -p MyPydroid/app/src/main/java/com/example/mypydroid
+          cat > MyPydroid/app/src/main/java/com/example/mypydroid/MainActivity.java <<'AKHIR_FILE'
+          package com.example.mypydroid;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.text.InputType;
+          import android.view.Gravity;
+          import android.widget.*;
+          import com.chaquo.python.Python;
+          import java.io.File;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.Files;
+
+          public class MainActivity extends Activity {
+              private EditText code, input;
+              private TextView output;
+              private Button run;
+              private String fileName = "main.py";
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().setStatusBarColor(0xFF0F172A);
+                  getWindow().setNavigationBarColor(0xFF0F172A);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setFitsSystemWindows(true);
+                  root.setBackgroundColor(0xFF0F172A);
+                  root.setPadding(dp(10), dp(6), dp(10), dp(8));
+
+                  TextView title = new TextView(this);
+                  title.setText("MyPydroid");
+                  title.setTextSize(20);
+                  title.setTypeface(Typeface.DEFAULT_BOLD);
+                  title.setTextColor(0xFFFACC15);
+                  title.setPadding(dp(4), dp(4), 0, dp(8));
+                  root.addView(title);
+
+                  LinearLayout bar = new LinearLayout(this);
+                  run = button(bar, "▶  Run", 0xFF16A34A);
+                  Button open = button(bar, "Buka", 0xFF334155);
+                  Button save = button(bar, "Simpan", 0xFF334155);
+                  root.addView(bar);
+
+                  code = new EditText(this);
+                  code.setGravity(Gravity.TOP);
+                  code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                          | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                  code.setHorizontallyScrolling(true);
+                  code.setText(getPreferences(MODE_PRIVATE).getString("code", "print(\"Halo dari MyPydroid\")\n"));
+                  style(code, 14, 0xFFF1F5F9);
+                  root.addView(code, params(0, 3));
+
+                  input = new EditText(this);
+                  input.setHint("Isi untuk input(), satu baris per input");
+                  input.setHintTextColor(0xFF64748B);
+                  input.setMaxLines(3);
+                  style(input, 13, 0xFFF1F5F9);
+                  root.addView(input, params(-2, 0));
+
+                  output = new TextView(this);
+                  output.setTextIsSelectable(true);
+                  output.setText("Hasil akan muncul di sini");
+                  output.setTypeface(Typeface.MONOSPACE);
+                  output.setTextSize(13);
+                  output.setTextColor(0xFF86EFAC);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setBackground(box(0xFF020617));
+                  scroll.setPadding(dp(12), dp(10), dp(12), dp(10));
+                  scroll.addView(output);
+                  root.addView(scroll, params(0, 2));
+                  setContentView(root);
+
+                  run.setOnClickListener(v -> runCode());
+                  save.setOnClickListener(v -> saveDialog());
+                  open.setOnClickListener(v -> openDialog());
+              }
+
+              private int dp(int v) {
+                  return Math.round(v * getResources().getDisplayMetrics().density);
+              }
+
+              private GradientDrawable box(int color) {
+                  GradientDrawable d = new GradientDrawable();
+                  d.setColor(color);
+                  d.setCornerRadius(dp(12));
+                  return d;
+              }
+
+              private LinearLayout.LayoutParams params(int height, float weight) {
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, height, weight);
+                  p.topMargin = dp(8);
+                  return p;
+              }
+
+              private void style(EditText e, int size, int color) {
+                  e.setTypeface(Typeface.MONOSPACE);
+                  e.setTextSize(size);
+                  e.setTextColor(color);
+                  e.setBackground(box(0xFF1E293B));
+                  e.setPadding(dp(12), dp(10), dp(12), dp(10));
+              }
+
+              private Button button(LinearLayout bar, String text, int color) {
+                  Button b = new Button(this);
+                  b.setText(text);
+                  b.setAllCaps(false);
+                  b.setTextColor(0xFFFFFFFF);
+                  b.setBackground(box(color));
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(46), 1);
+                  p.setMargins(dp(3), 0, dp(3), 0);
+                  bar.addView(b, p);
+                  return b;
+              }
+
+              private void runCode() {
+                  String src = code.getText().toString();
+                  String in = input.getText().toString();
+                  run.setEnabled(false);
+                  output.setText("Menjalankan...");
+                  new Thread(() -> {
+                      String result;
+                      try {
+                          result = Python.getInstance().getModule("runner").callAttr("run", src, in).toString();
+                      } catch (Exception e) {
+                          result = e.toString();
+                      }
+                      String shown = result;
+                      runOnUiThread(() -> {
+                          output.setText(shown);
+                          run.setEnabled(true);
+                      });
+                  }).start();
+              }
+
+              private void saveDialog() {
+                  EditText name = new EditText(this);
+                  name.setText(fileName);
+                  new AlertDialog.Builder(this).setTitle("Simpan sebagai").setView(name)
+                      .setPositiveButton("Simpan", (d, w) -> {
+                          try {
+                              String n = new File(name.getText().toString().trim()).getName();
+                              Files.write(new File(getFilesDir(), n).toPath(),
+                                      code.getText().toString().getBytes(StandardCharsets.UTF_8));
+                              fileName = n;
+                              toast("Tersimpan");
+                          } catch (Exception e) {
+                              toast("Gagal menyimpan");
+                          }
+                      }).setNegativeButton("Batal", null).show();
+              }
+
+              private void openDialog() {
+                  File[] all = getFilesDir().listFiles((dir, n) -> n.endsWith(".py"));
+                  if (all == null || all.length == 0) {
+                      toast("Belum ada file .py");
+                      return;
+                  }
+                  String[] names = new String[all.length];
+                  for (int i = 0; i < all.length; i++) names[i] = all[i].getName();
+                  new AlertDialog.Builder(this).setTitle("Buka file").setItems(names, (d, i) -> {
+                      try {
+                          code.setText(new String(Files.readAllBytes(all[i].toPath()), StandardCharsets.UTF_8));
+                          fileName = names[i];
+                      } catch (Exception e) {
+                          toast("Gagal membuka");
+                      }
+                  }).show();
+              }
+
+              private void toast(String s) {
+                  Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  getPreferences(MODE_PRIVATE).edit().putString("code", code.getText().toString()).apply();
+              }
+          }
+          AKHIR_FILE
+          mkdir -p MyPydroid/app/src/main/python
+          cat > MyPydroid/app/src/main/python/runner.py <<'AKHIR_FILE'
+          import io, sys, traceback
+
+          def run(code, stdin_text):
+              out = io.StringIO()
+              old = sys.stdin, sys.stdout, sys.stderr
+              sys.stdin, sys.stdout, sys.stderr = io.StringIO(stdin_text), out, out
+              try:
+                  exec(compile(code, "main.py", "exec"), {"__name__": "__main__"})
+              except SystemExit:
+                  pass
+              except BaseException:
+                  traceback.print_exc()
+              finally:
+                  sys.stdin, sys.stdout, sys.stderr = old
+              return out.getvalue()
+          AKHIR_FILE
+          mkdir -p MyPydroid/app/src/main/res/drawable
+          cat > MyPydroid/app/src/main/res/drawable/ic_bg.xml <<'AKHIR_FILE'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <gradient android:angle="315" android:startColor="#2563EB" android:endColor="#0F172A"/>
+          </shape>
+          AKHIR_FILE
+          mkdir -p MyPydroid/app/src/main/res/drawable
+          cat > MyPydroid/app/src/main/res/drawable/ic_fg.xml <<'AKHIR_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:pathData="M34,38 L50,54 L34,70" android:strokeColor="#FACC15" android:strokeWidth="8"
+                  android:strokeLineCap="round" android:strokeLineJoin="round"/>
+              <path android:pathData="M56,70 L76,70" android:strokeColor="#FFFFFF" android:strokeWidth="8"
+                  android:strokeLineCap="round"/>
+          </vector>
+          AKHIR_FILE
+          mkdir -p MyPydroid/app/src/main/res/mipmap-anydpi-v26
+          cat > MyPydroid/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'AKHIR_FILE'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_bg"/>
+              <foreground android:drawable="@drawable/ic_fg"/>
+          </adaptive-icon>
+          AKHIR_FILE
+      - run: gradle -p MyPydroid assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyPydroid-apk
+          path: MyPydroid/app/build/outputs/apk/debug/app-debug.apk
